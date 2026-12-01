@@ -1,0 +1,61 @@
+name: Generate index.json
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '*.js'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate index.json
+        run: |
+          python3 - << 'EOF'
+          import glob, json, os, re
+
+          sources = []
+          for path in sorted(glob.glob("*.js")):
+              with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                  content = f.read()
+
+              def extract(field):
+                  m = re.search(rf'^\s*(?:static\s+)?{field}\s*=\s*["\']([^"\']+)["\']', content, re.MULTILINE)
+                  return m.group(1).strip() if m else None
+
+              name = extract("name")
+              key = extract("key")
+              version = extract("version")
+              desc = extract("description")
+
+              if name and key and version:
+                  item = {
+                      "name": name,
+                      "fileName": os.path.basename(path),
+                      "key": key,
+                      "version": version
+                  }
+                  if desc:
+                      item["description"] = desc
+                  sources.append(item)
+
+          with open("index.json", "w", encoding="utf-8") as f:
+              json.dump(sources, f, ensure_ascii=False, indent=4)
+              f.write("\n")
+          print(f"Generated {len(sources)} sources.")
+          EOF
+
+      - name: Commit and push index.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add index.json
+          git diff --staged --quiet || (git commit -m "chore: update index.json" && git push)
